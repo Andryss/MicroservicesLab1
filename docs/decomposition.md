@@ -168,11 +168,10 @@ _**Не используем**_ (владельцы данных и границ
 Service: Customer Management (контекст: Customer Management)
 
 Responsibility:
-единая идентичность клиента, профиль и контактные данные.
-При регистрации merchantId сверяется с компанией из проверенной учётной записи вызывающего.
+единая идентичность и профиль клиента, контакты, привязки к компаниям и блокировка бонусных операций.
 
 Owned Data:
-Customer (профиль, контакты, привязки к компаниям и внешним идентификаторам)
+Customer (профиль, контакты, статус и причина блокировки, привязки к компаниям и внешним идентификаторам)
 
 API:
 - POST /customers — зарегистрировать клиента
@@ -188,39 +187,48 @@ API:
     }
   Ответ:
     {
-      "customerId": "cust-42"
+      "customerId": "cust-42",
+      "status": "ACTIVE"
     }
 
-- GET /customers/{customerId} — получить профиль и контакты
-  Ответ:
-    {
-      "name": "Анна",
-      "contacts": {
-        "email": "anna@example.test",
-        "phone": "+12025550142"
-      }
-    }
+- GET /customers/{customerId} — получить профиль, контакты и статус
 
 - PATCH /customers/{customerId} — обновить профиль или контакты
+
+- POST /customers/{customerId}/merchant-links — привязать существующего клиента к компании
   Запрос:
     {
-      "contacts": {
-        "email": "anna.new@example.test",
-        "phone": "+12025550143"
-      }
+      "merchantId": "shop-8",
+      "externalCustomerId": "ext-43"
     }
   Ответ:
     OK
+
+- POST /customers/{customerId}/block — заблокировать клиента
+  Запрос:
+    {
+      "reason": "Подозрение на злоупотребление бонусами"
+    }
+  Ответ:
+    {
+      "status": "BLOCKED"
+    }
+
+- POST /customers/{customerId}/unblock — снять блокировку клиента
+  Ответ:
+    {
+      "status": "ACTIVE"
+    }
 
 Dependencies:
 in:
 - Нет
 out:
-- Bonus Accounts : идентичность клиента для открытия счёта
+- Bonus Accounts : идентичность клиента и статус допуска к бонусным операциям
 - Notifications : контакты клиента для доставки уведомлений
 
 Communication:
-REST - API профиля клиента и получение контактных данных.
+REST - профиль, контакты, привязки к компаниям и управление блокировкой; проверка статуса клиента.
 
 Scalability:
 Горизонтальное масштабирование сервиса.
@@ -234,13 +242,12 @@ Scalability:
 Service: Program and Partner Management (контексты: Loyalty Programs, Partner Participation)
 
 Responsibility:
-создание программ, регистрация компаний, одобрение участия и управление правами партнёров. Создание
-программы включает участие её владельца.
+регистрация компаний, управление программами лояльности, участием и правами партнёров.
 
 Owned Data:
-LoyaltyProgram (компания-владелец)
+LoyaltyProgram (компания-владелец, настройки и их версия)
 Merchant (название и юридические реквизиты)
-ProgramMembership (статус участия компании и её права в программе)
+ProgramMembership (статус участия компании, права и причины отклонения или приостановки)
 
 API:
 - POST /merchants — зарегистрировать компанию
@@ -271,6 +278,8 @@ API:
       "programId": "prog-1"
     }
 
+- PATCH /programs/{programId} — изменить название или настройки программы
+
 - POST /programs/{programId}/memberships — подать заявку на участие
   Запрос:
     {
@@ -281,17 +290,46 @@ API:
       "status": "PENDING"
     }
 
-- PATCH /programs/{programId}/memberships/{merchantId} — изменить статус или права участника
+- POST /programs/{programId}/memberships/{merchantId}/approve — одобрить заявку и назначить права
   Запрос:
     {
-      "status": "ACTIVE",
       "permissions": [
         "ACCRUE",
         "REDEEM"
       ]
     }
   Ответ:
-    OK
+    {
+      "status": "ACTIVE"
+    }
+
+- POST /programs/{programId}/memberships/{merchantId}/reject — отклонить заявку
+  Запрос:
+    {
+      "reason": "Компания не соответствует условиям программы"
+    }
+  Ответ:
+    {
+      "status": "REJECTED"
+    }
+
+- POST /programs/{programId}/memberships/{merchantId}/suspend — приостановить участие компании
+  Запрос:
+    {
+      "reason": "Нарушение условий участия"
+    }
+  Ответ:
+    {
+      "status": "SUSPENDED"
+    }
+
+- POST /programs/{programId}/memberships/{merchantId}/resume — возобновить участие компании
+  Ответ:
+    {
+      "status": "ACTIVE"
+    }
+
+- PUT /programs/{programId}/memberships/{merchantId}/permissions — изменить права участника
 
 - POST /permissions/check — проверить право на действие в программе
   Запрос:
@@ -315,7 +353,26 @@ out:
 
 Communication:
 REST - API программ и компаний, управление участием и проверка прав.
-Kafka - передача настроек созданных программ в Loyalty Rules and Levels.
+Kafka - передача настроек при создании и изменении программы в Loyalty Rules and Levels.
+
+Kafka:
+out:
+- ProgramSettingsChanged -> Loyalty Rules and Levels
+  Topic: loyalty.programs
+  Key: programId
+  {
+    "eventId": "evt-program-1",
+    "eventType": "ProgramSettingsChanged",
+    "schemaVersion": 1,
+    "occurredAt": "2026-11-28T09:00:00Z",
+    "data": {
+      "programId": "prog-1",
+      "settingsVersion": 1,
+      "settings": {
+        "currency": "RUB"
+      }
+    }
+  }
 
 Scalability:
 Горизонтальное масштабирование сервиса.
@@ -328,8 +385,7 @@ Scalability:
 Service: Bonus Accounts (контекст: Bonus Accounts)
 
 Responsibility:
-открытие счёта клиента в программе, баланс, проведение начислений и списаний; защита
-от повторных операций и отрицательного остатка.
+открытие бонусных счетов, ведение баланса, начисления и списания с защитой от повторов и отрицательного остатка.
 
 Owned Data:
 LoyaltyAccount (баланс клиента в конкретной программе)
@@ -383,18 +439,41 @@ API:
 
 Dependencies:
 in:
-- Customer Management : идентичность клиента
+- Customer Management : идентичность клиента и статус допуска к бонусным операциям
 - Program and Partner Management : участие компании и права на операции
 - Loyalty Rules and Levels : результат расчёта начисления и уровень клиента
 - Campaigns and Promo Codes : условия применения акций и промокодов
 out:
 - Loyalty Rules and Levels : операции для пересчёта уровня и условия акции для расчёта бонусов
 - Operation History : проведённые операции по счёту
-- Notifications : изменения баланса клиента
+- Notifications : готовые уведомления о проведённых операциях
 
 Communication:
-REST - API счетов, начислений и списаний; проверка прав и получение условий начисления.
-Kafka - передача проведённых операций для истории, пересчёта уровней и уведомлений.
+REST - API счетов, начислений и списаний; проверка статуса клиента, прав компании и получение условий начисления.
+Kafka - проведённые операции для истории и пересчёта уровней; отдельные готовые уведомления для Notifications.
+
+Kafka:
+out:
+- AccountOperationCommitted -> Operation History, Loyalty Rules and Levels
+  Topic: loyalty.account-operations
+  Key: accountId
+  {
+    "eventId": "evt-operation-900",
+    "eventType": "AccountOperationCommitted",
+    "schemaVersion": 1,
+    "occurredAt": "2026-11-28T10:00:00Z",
+    "data": {
+      "operationId": "op-900",
+      "accountId": "acc-42",
+      "programId": "prog-1",
+      "customerId": "cust-42",
+      "merchantId": "shop-8",
+      "type": "ACCRUAL",
+      "points": 300,
+      "balanceAfter": 1500
+    }
+  }
+- NotificationRequested -> Notifications (контракт см. 2.6)
 
 Scalability:
 Горизонтальное масштабирование сервиса.
@@ -411,13 +490,14 @@ Scalability:
 Service: Loyalty Rules and Levels (контексты: Bonus Rules, Loyalty Levels)
 
 Responsibility:
-расчёт начисления по правилам программы, уровню клиента и условиям акции; определение и пересчёт
-уровней.
+подготовка и активация правил начисления, расчёт бонусов и пересчёт уровней клиентов по проведённым операциям.
 
 Owned Data:
-Rule
+Rule (черновик и действующая версия условий начисления)
 LoyaltyLevel
 CustomerLevel (уровень и прогресс клиента в конкретной программе)
+ProgramSettings (проекция настроек программы и их версия)
+ProcessedOperation (отметки операций, учтённых в прогрессе клиента)
 
 API:
 - POST /programs/{programId}/calculations — рассчитать начисление
@@ -435,7 +515,7 @@ API:
       "points": 300
     }
 
-- PUT /programs/{programId}/rules/{ruleId} — сохранить правило начисления
+- POST /programs/{programId}/rules — создать черновик правила начисления
   Запрос:
     {
       "conditions": {
@@ -446,7 +526,18 @@ API:
       }
     }
   Ответ:
-    OK
+    {
+      "ruleId": "rule-1",
+      "status": "DRAFT"
+    }
+
+- PUT /programs/{programId}/rules/{ruleId} — сохранить черновик правила начисления
+
+- POST /programs/{programId}/rules/{ruleId}/activate — проверить и активировать подготовленное правило
+  Ответ:
+    {
+      "status": "ACTIVE"
+    }
 
 - GET /programs/{programId}/customers/{customerId}/level — получить уровень и прогресс
   Ответ:
@@ -463,18 +554,26 @@ in:
 - Bonus Accounts : проведённые операции и проверенные условия акции
 out:
 - Bonus Accounts : результат расчёта начисления и уровень клиента
-- Notifications : изменения уровня клиента
+- Notifications : готовые уведомления об изменении уровня клиента
 
 Communication:
-REST - управление правилами, расчёт начисления и получение уровня клиента.
-Kafka - получение настроек программ и операций по счетам, передача изменений уровня.
+REST - подготовка и активация правил, расчёт начисления и получение уровня клиента.
+Kafka - получение настроек программ и операций по счетам, отправка готовых уведомлений об изменении уровня.
+
+Kafka:
+in:
+- ProgramSettingsChanged <- Program and Partner Management (контракт см. 2.2)
+- AccountOperationCommitted <- Bonus Accounts (контракт см. 2.3)
+out:
+- NotificationRequested -> Notifications (контракт см. 2.6)
 
 Scalability:
 Горизонтальное масштабирование сервиса.
 Отдельная инсталляция Redis: набор действующих правил по programId.
-При промахе читаем из БД и сохраняем с TTL; после изменения правил или настроек программы сбрасываем запись.
+При промахе читаем из БД и сохраняем с TTL; после активации правил или обновления настроек программы сбрасываем запись.
 Индекс (program_id, status) для загрузки действующих правил программы.
 Уникальный индекс (program_id, customer_id) для чтения и обновления уровня клиента.
+Уникальный индекс (operation_id) для защиты прогресса от повторной обработки проведённой операции.
 ```
 
 ### 2.5. Campaigns and Promo Codes
@@ -483,11 +582,11 @@ Scalability:
 Service: Campaigns and Promo Codes (контекст: Campaigns and Promo Codes)
 
 Responsibility:
-управление акциями и промокодами. При проверке кода учитываются срок действия, компания и условия покупки.
+управление акциями и промокодами: запуск, приостановка, отзыв и проверка применимости к покупке.
 
 Owned Data:
-Campaign (программа, условия и компании-участники)
-PromoCode (программа, условия, срок действия и компании-участники; код уникален в программе)
+Campaign (программа, состояние, условия и компании-участники)
+PromoCode (программа, акция при наличии, собственные условия и компании, состояние, срок действия и причина отзыва)
 
 API:
 - POST /programs/{programId}/campaigns — создать акцию
@@ -503,13 +602,27 @@ API:
     }
   Ответ:
     {
-      "campaignId": "campaign-1"
+      "campaignId": "campaign-1",
+      "status": "DRAFT"
+    }
+
+- POST /programs/{programId}/campaigns/{campaignId}/start — проверить условия и запустить акцию
+  Ответ:
+    {
+      "status": "ACTIVE"
+    }
+
+- POST /programs/{programId}/campaigns/{campaignId}/suspend — приостановить применение акции и её промокодов
+  Ответ:
+    {
+      "status": "SUSPENDED"
     }
 
 - POST /programs/{programId}/promocodes — создать промокод
   Запрос:
     {
       "code": "WELCOME",
+      "campaignId": null, // для кода акции — её ID; условия и компании берутся из акции
       "expiresAt": "2027-12-31T23:59:59Z",
       "terms": {
         "bonusMultiplier": 2
@@ -521,6 +634,16 @@ API:
   Ответ:
     {
       "promoCodeId": "promo-1"
+    }
+
+- POST /programs/{programId}/promocodes/{promoCodeId}/revoke — отозвать промокод
+  Запрос:
+    {
+      "reason": "Предложение больше не действует"
+    }
+  Ответ:
+    {
+      "status": "REVOKED"
     }
 
 - POST /programs/{programId}/promocodes/validate — проверить применимость промокода к покупке
@@ -546,7 +669,7 @@ out:
 - Bonus Accounts : условия применения акций и промокодов
 
 Communication:
-REST - API акций и промокодов, проверка условий их применения.
+REST - подготовка и запуск акций, приостановка, выпуск и отзыв промокодов, проверка применимости.
 
 Scalability:
 Горизонтальное масштабирование сервиса.
@@ -561,11 +684,10 @@ Scalability:
 Service: Notifications (контекст: Notifications)
 
 Responsibility:
-формирование и доставка уведомлений об изменениях баланса и уровня. Сервис отдельно обрабатывает события,
-повторяет неудачные отправки и изолирует бонусные операции от сбоев провайдеров доставки.
+доставка готовых уведомлений из очереди через внешних провайдеров, контроль статуса и повторные попытки.
 
 Owned Data:
-Notification (получатель, канал, статус и время следующей попытки доставки)
+Notification (получатель, канал, содержимое, статус, попытки и время следующей попытки доставки)
 
 API:
 - GET /notifications/{notificationId} — получить статус доставки
@@ -575,21 +697,47 @@ API:
       "status": "DELIVERED"
     }
 
+- POST /notifications/{notificationId}/retry — повторить доставку неуспешного уведомления
+  Ответ:
+    {
+      "status": "PENDING"
+    }
+
 Dependencies:
 in:
-- Bonus Accounts : изменения баланса клиента
-- Loyalty Rules and Levels : изменения уровня клиента
+- Bonus Accounts : готовые уведомления о проведённых операциях
+- Loyalty Rules and Levels : готовые уведомления об изменении уровня клиента
 - Customer Management : контакты клиента
 out:
 - Messaging Providers : уведомления для внешней доставки клиентам
 
 Communication:
-REST - API статуса уведомления и получение контактов клиента.
-Kafka - получение изменений баланса и уровня для подготовки уведомлений.
+REST - статус и повторная отправка уведомления, получение контактов клиента.
+Kafka - получение готовых уведомлений по общему контракту NotificationRequested.
 HTTPS - передача уведомлений внешним провайдерам доставки.
+
+Kafka:
+in:
+- NotificationRequested <- Bonus Accounts, Loyalty Rules and Levels
+  Topic: notifications.requests
+  Key: notificationId
+  {
+    "eventId": "evt-notification-900",
+    "eventType": "NotificationRequested",
+    "schemaVersion": 1,
+    "occurredAt": "2026-11-28T10:00:00Z",
+    "data": {
+      "notificationId": "notification-900",
+      "customerId": "cust-42",
+      "channel": "EMAIL",
+      "subject": "Начислены бонусы",
+      "text": "На ваш счёт начислено 300 бонусов."
+    }
+  }
 
 Scalability:
 Горизонтальное масштабирование обработчиков уведомлений.
+Первичный ключ notificationId для защиты от повторного создания уведомления при доставке дубля сообщения.
 Индекс (status, next_attempt_at) для выборки уведомлений, готовых к повторной отправке.
 ```
 
@@ -599,9 +747,7 @@ Scalability:
 Service: Operation History (проекция контекста Bonus Accounts, без собственного контекста)
 
 Responsibility:
-построение и чтение долговременной истории операций в отдельном от транзакционных данных хранилище.
-Чтение истории и обработку событий можно масштабировать отдельно от проведения бонусных операций.
-История доступна только клиенту по его счёту. При чтении сервис сверяет ID клиента с владельцем счёта в проекции.
+построение и выдача клиенту истории его операций в отдельном от транзакционных данных хранилище.
 
 Owned Data:
 OperationHistory (счёт, программа, клиент, компания и проведённые операции)
@@ -617,7 +763,7 @@ API:
           "operationId": "op-901",
           "type": "REDEMPTION",
           "points": 300,
-          "occurredAt": "2026-11-13T10:00:00Z",
+          "occurredAt": "2026-11-28T10:05:00Z",
           "merchantId": "shop-8"
         }
       ],
@@ -634,6 +780,11 @@ Communication:
 REST - чтение истории счёта его владельцем.
 Kafka - получение проведённых операций для построения истории.
 
+Kafka:
+in:
+- AccountOperationCommitted <- Bonus Accounts (контракт см. 2.3)
+  occurredAt используется как время проведения операции в истории.
+
 Scalability:
 Горизонтальное масштабирование сервиса.
 Шардирование БД по бонусным счетам.
@@ -647,9 +798,7 @@ Scalability:
 Service: API Gateway (без доменного контекста)
 
 Responsibility:
-единая точка входа для прикладного API и входа в систему.
-Маршруты входа и выдачи токенов проксирует в Keycloak без требования токена доступа.
-На прикладных маршрутах проверяет токен доступа и направляет вызов нужному сервису.
+единая точка входа: проксирование входа в Keycloak, проверка токенов и маршрутизация прикладных запросов.
 
 Owned Data:
 Нет
@@ -659,11 +808,7 @@ API:
   Запрос:
     Authorization: Bearer <access_token>
   Ответ:
-    {
-      "programId": "prog-1",
-      "customerId": "cust-42",
-      "balance": 1200
-    }
+    Ответ целевого сервиса.
 
 Dependencies:
 in:
