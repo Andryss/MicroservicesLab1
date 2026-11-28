@@ -27,7 +27,9 @@
 
 ## 1. Context Map
 
-![Context Map](img/context-map-20261112-233401.svg)
+### 1.1. Диаграмма
+
+![Context Map](img/context-map-20261128-122152.svg)
 
 Стрелка направлена от источника информации к её получателю.
 
@@ -37,8 +39,9 @@
 ```plantuml
 @startuml ContextMap
 left to right direction
-skinparam ranksep 28
-skinparam nodesep 42
+skinparam ranksep 70
+skinparam nodesep 65
+skinparam linetype polyline
 
 rectangle "**Customer Management**\n<size:12>Идентичность и профили клиентов</size>" as customers
 rectangle "**Loyalty Programs**\n<size:12>Владельцы и настройки программ</size>" as programs
@@ -49,20 +52,20 @@ rectangle "**Loyalty Levels**\n<size:12>Уровни и прогресс кли�
 rectangle "**Campaigns and Promo Codes**\n<size:12>Управление акциями и промокодами</size>" as campaigns
 rectangle "**Notifications**\n<size:12>Доставка уведомлений</size>" as notifications
 
-customers --> accounts : Идентичность клиента
-customers --> notifications : Контактные данные
+customers "OHS" --> accounts : Идентичность клиента
+customers "OHS" --> notifications : Контактные данные
 programs -down-> partners : Владелец\nпрограммы
-programs --> rules : Настройки программы
-partners --> accounts : Участие в программе\nи права на операции
-partners --> rules : Права на изменение правил
-partners --> campaigns : Права на управление\nакциями
-campaigns --> accounts : Условия акций\nи промокодов
+programs "PL" --> rules : Настройки программы
+partners "OHS" --> accounts : Участие в программе\nи права на операции
+partners "OHS" --> rules : Права на изменение правил
+partners "OHS" --> campaigns : Права на управление\nакциями
+campaigns "S" --> "C" accounts : Условия акций\nи промокодов
 accounts -left-> rules : Параметры начисления\nи условия акции
-rules -right-> accounts : Рассчитанное начисление
-accounts --> levels : Проведённые\nоперации
+rules "S" -right-> "C" accounts : Рассчитанное начисление
+accounts "PL" --> levels : Проведённые\nоперации
 levels --> rules : Уровень клиента
-accounts --> notifications : Изменения баланса
-levels --> notifications : Изменения\nуровня клиента
+accounts "CF" --> "OHS, PL" notifications : Уведомления\nоб операциях
+levels "CF" --> "OHS, PL" notifications : Уведомления\nоб изменении уровня
 @enduml
 ```
 
@@ -73,6 +76,87 @@ image="docs/img/context-map-$(date +%Y%m%d-%H%M%S).$format"
 sed -n '/^@startuml ContextMap$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-context-map.puml
 plantuml -t"$format" -pipe < /tmp/microservices-context-map.puml > "$image"
 ```
+
+</details>
+
+<details>
+<summary>Типы отношений</summary>
+
+#### [Partnership](https://github.com/ddd-crew/context-mapping#partnership)
+
+`P` — партнёрство: совместное планирование и согласованный выпуск изменений.
+
+_**Не используем**_ (обязательных совместных релизов разных команд не предусмотрено)
+
+#### [Shared Kernel](https://github.com/ddd-crew/context-mapping#shared-kernel)
+
+`SK` — общее ядро: участок доменной модели, который стороны совместно используют и изменяют по согласованию.
+
+_**Не используем**_ (бщего ядра не выделено; одинаковые идентификаторы и формат сообщений его не заменяют)
+
+#### [Customer–Supplier](https://github.com/ddd-crew/context-mapping#customer--supplier-development)
+
+`C/S` — заказчик и поставщик: поставщик учитывает требования заказчика при планировании.
+`C` — Customer, заказчик; `S` — Supplier, поставщик.
+
+| Отправитель | Получатель | Описание |
+| --- | --- | --- |
+| Bonus Rules | Bonus Accounts | Расчёт начисления с учётом требований проведения операций. |
+| Campaigns and Promo Codes | Bonus Accounts | Проверка промокода и условия акции для начисления. |
+
+#### [Conformist](https://github.com/ddd-crew/context-mapping#conformist)
+
+`CF` — конформист: потребитель принимает модель поставщика.
+
+| Отправитель | Получатель | Описание |
+| --- | --- | --- |
+| Bonus Accounts | Notifications | Готовое уведомление по контракту Notifications. |
+| Loyalty Levels | Notifications | Тот же контракт уведомления, без отдельного формата для уровней. |
+
+#### [Anticorruption Layer](https://github.com/ddd-crew/context-mapping#anticorruption-layer)
+
+`ACL` — защитный слой: адаптер переводит чужую модель в собственную и защищает её границы.
+
+_**Не используем**_ (такого слоя не выделено)
+
+#### [Open Host Service](https://github.com/ddd-crew/context-mapping#open-host-service)
+
+`OHS` — открытый сервис: единый контракт общей возможности для нескольких потребителей.
+
+| Отправитель | Получатель | Описание |
+| --- | --- | --- |
+| Bonus Accounts | Notifications | Доставка через общий контракт Notifications. |
+| Loyalty Levels | Notifications | Доставка через тот же контракт Notifications. |
+| Partner Participation | Bonus Accounts | Проверка участия компании и прав на операции. |
+| Partner Participation | Bonus Rules | Проверка права на изменение правил. |
+| Partner Participation | Campaigns and Promo Codes | Проверка права на управление акциями. |
+| Customer Management | Bonus Accounts | Получение идентичности клиента через общий API. |
+| Customer Management | Notifications | Получение контактов клиента через общий API. |
+
+#### [Published Language](https://github.com/ddd-crew/context-mapping#published-language)
+
+`PL` — опубликованный язык: документированный формат обмена с определённым смыслом данных.
+
+| Отправитель | Получатель | Описание |
+| --- | --- | --- |
+| Bonus Accounts | Notifications | Общий формат готового уведомления, заданный Notifications. |
+| Loyalty Levels | Notifications | Тот же формат готового уведомления. |
+| Bonus Accounts | Loyalty Levels | Контракт проведённой операции: тип, сумма, счёт, программа и время. |
+| Loyalty Programs | Bonus Rules | Контракт настроек программы для расчёта начислений. |
+
+#### [Separate Ways](https://github.com/ddd-crew/context-mapping#separate-ways)
+
+`SW` — независимое развитие: осознанное отсутствие интеграции между контекстами.
+
+| Отправитель | Получатель | Описание |
+| --- | --- | --- |
+| Customer Management | Campaigns and Promo Codes | Прямой интеграции нет; профили и акции развиваются независимо. |
+
+#### [Big Ball of Mud](https://github.com/ddd-crew/context-mapping#big-ball-of-mud)
+
+`BBoM` — область со смешанными моделями и неясными границами.
+
+_**Не используем**_ (владельцы данных и границы ответственности определены)
 
 </details>
 
