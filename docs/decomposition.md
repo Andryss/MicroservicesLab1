@@ -29,7 +29,7 @@
 
 ### 1.1. Диаграмма
 
-![Context Map](img/context-map-20261128-122152.svg)
+![Context Map](img/context-map-20261129-133400.svg)
 
 Стрелка направлена от источника информации к её получателю.
 
@@ -54,16 +54,16 @@ rectangle "**Notifications**\n<size:12>Доставка уведомлений</
 
 customers "OHS" --> accounts : Идентичность клиента
 customers "OHS" --> notifications : Контактные данные
-programs -down-> partners : Владелец\nпрограммы
+programs -down-> "CF" partners : Владелец\nпрограммы
 programs "PL" --> rules : Настройки программы
 partners "OHS" --> accounts : Участие в программе\nи права на операции
 partners "OHS" --> rules : Права на изменение правил
 partners "OHS" --> campaigns : Права на управление\nакциями
 campaigns "S" --> "C" accounts : Условия акций\nи промокодов
-accounts -left-> rules : Параметры начисления\nи условия акции
+accounts "C" -left-> "S" rules : Параметры начисления\nи условия акции
 rules "S" -right-> "C" accounts : Рассчитанное начисление
 accounts "PL" --> levels : Проведённые\nоперации
-levels --> rules : Уровень клиента
+levels --> "CF" rules : Уровень клиента
 accounts "CF" --> "OHS, PL" notifications : Уведомления\nоб операциях
 levels "CF" --> "OHS, PL" notifications : Уведомления\nоб изменении уровня
 @enduml
@@ -102,6 +102,7 @@ _**Не используем**_ (бщего ядра не выделено; од
 | Отправитель | Получатель | Описание |
 | --- | --- | --- |
 | Bonus Rules | Bonus Accounts | Расчёт начисления с учётом требований проведения операций. |
+| Bonus Accounts | Bonus Rules | Параметры покупки и акции для расчёта начисления. |
 | Campaigns and Promo Codes | Bonus Accounts | Проверка промокода и условия акции для начисления. |
 
 #### [Conformist](https://github.com/ddd-crew/context-mapping#conformist)
@@ -112,6 +113,8 @@ _**Не используем**_ (бщего ядра не выделено; од
 | --- | --- | --- |
 | Bonus Accounts | Notifications | Готовое уведомление по контракту Notifications. |
 | Loyalty Levels | Notifications | Тот же контракт уведомления, без отдельного формата для уровней. |
+| Loyalty Programs | Partner Participation | Принимает модель программы и её владельца без преобразований. |
+| Loyalty Levels | Bonus Rules | Использует модель уровней из Loyalty Levels без преобразований. |
 
 #### [Anticorruption Layer](https://github.com/ddd-crew/context-mapping#anticorruption-layer)
 
