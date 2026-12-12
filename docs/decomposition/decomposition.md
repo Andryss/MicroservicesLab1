@@ -72,8 +72,9 @@ levels "CF" --> "OHS, PL" notifications : Уведомления\nоб изме�
 ```bash
 # Из корня репозитория; нужна команда plantuml.
 format=svg # или png
-image="docs/img/context-map-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml ContextMap$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-context-map.puml
+image="docs/decomposition/img/context-map-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml ContextMap$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-context-map.puml
 plantuml -t"$format" -pipe < /tmp/microservices-context-map.puml > "$image"
 ```
 
@@ -950,8 +951,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-context-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4Context$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-context.puml
+image="docs/decomposition/img/c4-context-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4Context$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-context.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-context.puml > "$image"
 ```
 
@@ -1048,8 +1050,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-container-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4Container$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-container.puml
+image="docs/decomposition/img/c4-container-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4Container$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-container.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-container.puml > "$image"
 ```
 
@@ -1099,8 +1102,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-customer-management-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentCustomers$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-customer-management-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentCustomers$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
@@ -1156,8 +1160,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-program-and-partner-management-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentPrograms$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-program-and-partner-management-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentPrograms$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
@@ -1213,8 +1218,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-bonus-accounts-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentAccounts$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-bonus-accounts-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentAccounts$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
@@ -1274,8 +1280,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-loyalty-rules-and-levels-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentRules$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-loyalty-rules-and-levels-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentRules$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
@@ -1325,8 +1332,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-campaigns-and-promo-codes-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentCampaigns$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-campaigns-and-promo-codes-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentCampaigns$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
@@ -1375,8 +1383,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-notifications-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentNotifications$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-notifications-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentNotifications$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
@@ -1419,8 +1428,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-operation-history-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentHistory$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-operation-history-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentHistory$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
@@ -1472,8 +1482,9 @@ SHOW_LEGEND()
 ```bash
 # Из корня репозитория; нужна команда plantuml со стандартной библиотекой C4.
 format=svg # или png
-image="docs/img/c4-component-api-gateway-$(date +%Y%m%d-%H%M%S).$format"
-sed -n '/^@startuml C4ComponentGateway$/,/^@enduml$/p' docs/decomposition.md > /tmp/microservices-c4-component.puml
+image="docs/decomposition/img/c4-component-api-gateway-$(date +%Y%m%d-%H%M%S).$format"
+sed -n '/^@startuml C4ComponentGateway$/,/^@enduml$/p' docs/decomposition/decomposition.md \
+  > /tmp/microservices-c4-component.puml
 plantuml -t"$format" -pipe < /tmp/microservices-c4-component.puml > "$image"
 ```
 
