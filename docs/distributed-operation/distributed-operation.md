@@ -130,3 +130,79 @@ plantuml -t"$format" -pipe < /tmp/microservices-order-checkout.puml > "$image"
   - Дубль завершённой отмены — успешный ответ без повторного действия
 
 </details>
+
+## 1. Диаграмма последовательности
+
+«Сервис шага» — Pharmacy, Payment или Courier.
+«Выполнить шаг» и «Отменить шаг» обозначают соответствующие операции из раздела 0.
+
+### 1.1. Успешное оформление
+
+![Успешное оформление](img/sequence-success.svg)
+
+<details>
+<summary>Пример: резервирование товара</summary>
+
+![Успешное резервирование товара](img/sequence-example-success.svg)
+
+</details>
+
+### 1.2. Ожидаемый отказ
+
+![Ожидаемый отказ шага](img/sequence-business-rejection.svg)
+
+<details>
+<summary>Пример: адрес больше недоступен для доставки</summary>
+
+![Отказ создания задания на доставку](img/sequence-example-business-rejection.svg)
+
+</details>
+
+### 1.3. Недоступность сервиса и повтор
+
+![Недоступность сервиса и повтор шага](img/sequence-retry.svg)
+
+<details>
+<summary>Пример: повтор оплаты с тем же orderId</summary>
+
+![Повтор оплаты с тем же ключом идемпотентности](img/sequence-example-retry.svg)
+
+</details>
+
+### 1.4. Истекло время ожидания
+
+![Истекло время ожидания шага](img/sequence-timeout.svg)
+
+<details>
+<summary>Пример: истекло ожидание оплаты</summary>
+
+![Истечение ожидания и позднее подтверждение оплаты](img/sequence-example-timeout.svg)
+
+</details>
+
+### 1.5. Исполнение компенсации
+
+Обработчик внутренней очереди Order вызывает отмену синхронно по HTTP.
+Задача остаётся открытой до подтверждённого исполнения; повторы планируются в той же очереди.
+
+![Исполнение задачи компенсации](img/sequence-compensation.svg)
+
+<details>
+<summary>Пример: отмена платежа до списания</summary>
+
+![Отмена платежа до выполнения исходной команды](img/sequence-example-compensation.svg)
+
+</details>
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+Исходники всех диаграмм: [sequence.puml](sequence.puml).
+
+```bash
+# Из корня репозитория; нужна команда plantuml.
+format=svg # или png
+plantuml -t"$format" -o img docs/distributed-operation/sequence.puml
+```
+
+</details>

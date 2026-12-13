@@ -1,0 +1,443 @@
+@startuml sequence-success
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Успешное оформление
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant "Сервис текущего шага" as service
+
+checkout -> orders : POST /orders
+orders -> orders : Сохранить RESERVING\nи задачу первого шага
+orders --> checkout : orderId, RESERVING
+
+par Выполнение Saga
+    loop Резерв товара / оплата / курьерское задание
+        orders ->> service : Выполнить шаг(orderId)
+        service -> service : Выполнить операцию\nи сохранить результат
+        service -->> orders : Успех
+        orders -> orders : Одной транзакцией:\nрезультат + следующий шаг в очередь\nлибо результат + RESERVED
+    end
+else Получение статуса
+    loop status == RESERVING
+        checkout -> orders : GET /orders/{orderId}
+        orders --> checkout : status, substatus
+    end
+end
+@enduml
+
+@startuml sequence-business-rejection
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Ожидаемый отказ шага
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant "Сервис текущего шага" as service
+
+note over orders
+Заказ в RESERVING
+end note
+
+orders ->> service : Выполнить шаг(orderId)
+service -> service : Проверить бизнес-условия
+note right of service
+Примеры:
+нет товара;
+карта заблокирована;
+условия доставки недопустимы.
+end note
+service -->> orders : Ожидаемый отказ: причина
+
+group Транзакция Order
+    orders -> orders : RESERVATION_FAILED\nподстатус причины отказа
+    orders -> orders : Задачи компенсации выполненных шагов\nв очередь (outbox)
+end
+
+checkout -> orders : GET /orders/{orderId}
+orders --> checkout : RESERVATION_FAILED\nподстатус причины отказа
+
+note over orders
+Если отказал первый шаг,
+компенсировать нечего.
+Задачи остальных случаев исполняются отдельно.
+end note
+@enduml
+
+@startuml sequence-retry
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Недоступность сервиса и повтор шага
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant "Сервис текущего шага" as service
+
+note over orders
+Заказ в RESERVING
+end note
+
+orders ->> service : Выполнить шаг(orderId)
+note over service
+Сервис недоступен
+или результат ещё не получен.
+end note
+orders -> orders : Сохранить ожидание\nи время повтора
+
+checkout -> orders : GET /orders/{orderId}
+orders --> checkout : RESERVING
+
+... Пауза до следующей попытки ...
+
+orders -> orders : Проверить срок ожидания:\nповтор ещё разрешён
+orders ->> service : Выполнить шаг(orderId)\nтот же ключ идемпотентности
+note over service
+Сервис доступен
+end note
+
+alt Результат уже сохранён
+    service -> service : Использовать сохранённый результат\nбез повторного действия
+else Операция ещё не выполнялась
+    service -> service : Выполнить операцию\nи сохранить результат
+end
+service -->> orders : Результат:\nуспех или ожидаемый отказ
+orders -> orders : Продолжить Saga\nили обработать отказ
+@enduml
+
+@startuml sequence-timeout
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Истекло время ожидания шага
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant "Сервис текущего шага" as service
+
+note over orders
+Заказ в RESERVING.
+Результат текущего шага неизвестен.
+end note
+
+... Срок ожидания истёк ...
+
+group Транзакция Order
+    orders -> orders : RESERVATION_FAILED\nпричина: истекло ожидание
+    orders -> orders : Задачи отмены запущенных шагов\nв очередь (outbox), включая текущий
+end
+
+par Получение статуса
+    checkout -> orders : GET /orders/{orderId}
+    orders --> checkout : RESERVATION_FAILED\nподстатус причины отказа
+else Поздний результат
+    opt Позже получено подтверждение успеха
+        service -->> orders : Шаг выполнен успешно
+        orders -> orders : Убедиться в наличии задачи компенсации\nСтатус заказа не изменять
+    end
+end
+
+note over orders
+Задачи уже сохранены при отказе.
+Их исполнение продолжается независимо
+от статуса заказа.
+end note
+@enduml
+
+@startuml sequence-compensation
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Исполнение задачи компенсации
+
+participant Order as orders
+participant "Сервис отменяемого шага" as service
+
+note over orders
+Заказ в RESERVATION_FAILED.
+Задача сохранена во внутренней очереди БД Order.
+Каждая задача исполняется независимо.
+end note
+
+loop Пока задача открыта
+    orders -> orders : Взять задачу из внутренней очереди
+    orders -> service : HTTP: отменить шаг(orderId)
+    alt Сервис обработал запрос
+        service -> service : Зафиксировать отмену по orderId
+        alt Основная операция ещё не выполнялась
+            service -> service : Откатывать нечего:\nсохранена только отметка отмены
+        else Основная операция выполнена или выполняется
+            service -> service : Обеспечить отмену операции\nили компенсацию её результата
+        end
+
+        alt Окончательный результат подтверждён
+            service --> orders : Отмена / компенсация подтверждена
+            orders -> orders : Завершить задачу
+        else Компенсация ещё выполняется
+            service --> orders : Отмена пока не завершена
+            orders -> orders : Сохранить задачу открытой\nи время повтора
+        end
+    else Ошибка HTTP или ответ не получен
+        orders -> orders : Сохранить задачу открытой\nПовтор / выяснение результата / оператор
+    end
+end
+
+note over service
+Дубль завершённой отмены
+возвращает сохранённый успех.
+end note
+
+opt После отмены доставлена задержанная основная команда
+    [->> service : Выполнить шаг(orderId)\nзадержанная основная команда
+    service -> service : Найти отметку отмены\nОперацию не выполнять
+    service -->> orders : Операция отменена
+    orders -> orders : Сохранить RESERVATION_FAILED
+end
+@enduml
+
+@startuml sequence-example-success
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Пример: товар успешно зарезервирован
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant Pharmacy as pharmacy
+
+group Создание заказа
+    checkout -> orders : POST /orders
+    orders -> orders : Сохранить RESERVING / RESERVING_STOCK\nи задачу ReserveStock
+    orders --> checkout : orderId, RESERVING
+end
+
+orders ->> pharmacy : ReserveStock(orderId)
+pharmacy -> pharmacy : Проверить наличие товара\nСохранить резерв и результат
+pharmacy -->> orders : Резерв подтверждён
+
+group Транзакция Order
+    orders -> orders : RESERVING / PROCESSING_PAYMENT
+    orders -> orders : Задача ChargePayment\nв очередь (outbox)
+end
+
+checkout -> orders : GET /orders/{orderId}
+orders --> checkout : RESERVING / PROCESSING_PAYMENT
+@enduml
+
+@startuml sequence-example-business-rejection
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Пример: адрес больше недоступен для доставки
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant Pharmacy as pharmacy
+participant Payment as payment
+participant Courier as courier
+
+group Создание заказа
+    checkout -> orders : POST /orders
+    orders -> orders : Сохранить RESERVING / RESERVING_STOCK\nи задачу ReserveStock
+    orders --> checkout : orderId, RESERVING
+end
+
+group Резервирование товара
+    orders ->> pharmacy : ReserveStock(orderId)
+    pharmacy -> pharmacy : Сохранить резерв и результат
+    pharmacy -->> orders : Резерв подтверждён
+    orders -> orders : Одной транзакцией:\nRESERVING / PROCESSING_PAYMENT\n+ задача ChargePayment в очередь (outbox)
+end
+
+group Оплата
+    orders ->> payment : ChargePayment(orderId)
+    payment -> payment : Провести списание и сохранить результат
+    payment -->> orders : Оплата подтверждена
+    orders -> orders : Одной транзакцией:\nRESERVING / CREATING_DELIVERY_TASK\n+ задача CreateDeliveryTask в очередь (outbox)
+end
+
+orders ->> courier : CreateDeliveryTask(orderId)\nвыбранные адрес, дата и время
+courier -> courier : Проверить актуальные условия:\nадрес больше недоступен
+courier -->> orders : Условия доставки отклонены
+
+group Транзакция Order
+    orders -> orders : RESERVATION_FAILED\nDELIVERY_CONDITIONS_REJECTED
+    orders -> orders : Задачи CancelPayment и CancelStockReservation\nв очередь (outbox)
+end
+
+checkout -> orders : GET /orders/{orderId}
+orders --> checkout : RESERVATION_FAILED\nDELIVERY_CONDITIONS_REJECTED
+@enduml
+
+@startuml sequence-example-retry
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Пример: повтор оплаты с тем же orderId
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant Pharmacy as pharmacy
+participant Payment as payment
+
+group Создание заказа
+    checkout -> orders : POST /orders
+    orders -> orders : Сохранить RESERVING / RESERVING_STOCK\nи задачу ReserveStock
+    orders --> checkout : orderId, RESERVING
+end
+
+group Резервирование товара
+    orders ->> pharmacy : ReserveStock(orderId)
+    pharmacy -> pharmacy : Сохранить резерв и результат
+    pharmacy -->> orders : Резерв подтверждён
+    orders -> orders : Одной транзакцией:\nRESERVING / PROCESSING_PAYMENT\n+ задача ChargePayment в очередь (outbox)
+end
+
+orders ->> payment : ChargePayment(orderId)
+payment -> payment : Провести списание\nСохранить успешный результат по orderId
+note over payment
+Payment временно недоступен.
+Подтверждение оплаты ещё не получено Order.
+end note
+orders -> orders : Сохранить время повтора ChargePayment
+
+checkout -> orders : GET /orders/{orderId}
+orders --> checkout : RESERVING / PROCESSING_PAYMENT
+
+... Пауза до повтора; срок ожидания ещё не истёк ...
+
+note over payment
+Payment снова доступен
+end note
+orders ->> payment : ChargePayment(orderId)\nтот же ключ идемпотентности
+payment -> payment : Найти сохранённый успех\nПовторно деньги не списывать
+payment -->> orders : Оплата подтверждена
+
+group Транзакция Order
+    orders -> orders : RESERVING / CREATING_DELIVERY_TASK
+    orders -> orders : Задача CreateDeliveryTask\nв очередь (outbox)
+end
+@enduml
+
+@startuml sequence-example-timeout
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Пример: истекло ожидание оплаты
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant Pharmacy as pharmacy
+participant Payment as payment
+
+group Создание заказа
+    checkout -> orders : POST /orders
+    orders -> orders : Сохранить RESERVING / RESERVING_STOCK\nи задачу ReserveStock
+    orders --> checkout : orderId, RESERVING
+end
+
+group Резервирование товара
+    orders ->> pharmacy : ReserveStock(orderId)
+    pharmacy -> pharmacy : Сохранить резерв и результат
+    pharmacy -->> orders : Резерв подтверждён
+    orders -> orders : Одной транзакцией:\nRESERVING / PROCESSING_PAYMENT\n+ задача ChargePayment в очередь (outbox)
+end
+
+orders ->> payment : ChargePayment(orderId)
+note over orders
+Результат списания неизвестен
+end note
+
+... Срок ожидания оплаты истёк ...
+
+group Транзакция Order
+    orders -> orders : RESERVATION_FAILED / PAYMENT_FAILED
+    orders -> orders : Задачи CancelPayment и CancelStockReservation\nв очередь (outbox)
+end
+
+par Получение статуса
+    checkout -> orders : GET /orders/{orderId}
+    orders --> checkout : RESERVATION_FAILED / PAYMENT_FAILED
+else Позднее подтверждение
+    payment -->> orders : Оплата подтверждена
+    orders -> orders : Проверить наличие задачи CancelPayment\nСохранить RESERVATION_FAILED
+end
+
+note over orders
+Задача CancelPayment сохранена при отказе,
+до позднего подтверждения оплаты.
+end note
+@enduml
+
+@startuml sequence-example-compensation
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Пример: отмена платежа до списания
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant Pharmacy as pharmacy
+participant Payment as payment
+
+group Создание заказа
+    checkout -> orders : POST /orders
+    orders -> orders : Сохранить RESERVING / RESERVING_STOCK\nи задачу ReserveStock
+    orders --> checkout : orderId, RESERVING
+end
+
+group Резервирование товара
+    orders ->> pharmacy : ReserveStock(orderId)
+    pharmacy -> pharmacy : Сохранить резерв и результат
+    pharmacy -->> orders : Резерв подтверждён
+    orders -> orders : Одной транзакцией:\nRESERVING / PROCESSING_PAYMENT\n+ задача ChargePayment в очередь (outbox)
+end
+
+orders ->> payment : ChargePayment(orderId)
+note over payment
+Команда получена,
+обработка списания ещё не началась.
+end note
+
+... Срок ожидания оплаты истёк ...
+
+group Транзакция Order
+    orders -> orders : RESERVATION_FAILED / PAYMENT_FAILED
+    orders -> orders : Задачи CancelPayment и CancelStockReservation\nво внутреннюю очередь БД Order
+end
+
+checkout -> orders : GET /orders/{orderId}
+orders --> checkout : RESERVATION_FAILED / PAYMENT_FAILED
+
+group Отмена платежа
+    orders -> orders : Взять задачу CancelPayment
+    orders -> payment : HTTP: CancelPayment(orderId)
+    payment -> payment : ChargePayment ещё не запускался\nСохранить отметку отмены по orderId
+    payment --> orders : Отмена подтверждена
+    orders -> orders : Завершить задачу CancelPayment
+end
+
+opt Дубль запроса отмены
+    orders -> payment : HTTP: CancelPayment(orderId)
+    payment -> payment : Найти сохранённый результат отмены
+    payment --> orders : Отмена подтверждена
+end
+
+opt Позже началась обработка исходной команды оплаты
+    payment -> payment : Найти отметку отмены\nСписание не запускать
+    payment -->> orders : Платёж отменён
+    orders -> orders : Сохранить RESERVATION_FAILED
+end
+@enduml
