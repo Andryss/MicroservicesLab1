@@ -423,14 +423,14 @@ orders --> checkout : RESERVATION_FAILED / PAYMENT_FAILED
 
 group Отмена платежа
     orders -> orders : Взять задачу CancelPayment
-    orders -> payment : HTTP: CancelPayment(orderId)
+    orders -> payment : CancelPayment(orderId)
     payment -> payment : ChargePayment ещё не запускался\nСохранить отметку отмены по orderId
     payment --> orders : Отмена подтверждена
     orders -> orders : Завершить задачу CancelPayment
 end
 
 opt Дубль запроса отмены
-    orders -> payment : HTTP: CancelPayment(orderId)
+    orders -> payment : CancelPayment(orderId)
     payment -> payment : Найти сохранённый результат отмены
     payment --> orders : Отмена подтверждена
 end
@@ -440,4 +440,62 @@ opt Позже началась обработка исходной команд
     payment -->> orders : Платёж отменён
     orders -> orders : Сохранить RESERVATION_FAILED
 end
+@enduml
+
+@startuml sequence-compensation-escalation
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+title Компенсация застряла: подключается инженер
+
+actor "Пользователь\nCheckout" as checkout
+participant Order as orders
+participant Pharmacy as pharmacy
+participant Payment as payment
+actor "Инженер" as engineer
+
+group Создание заказа
+    checkout -> orders : POST /orders
+    orders -> orders : Сохранить RESERVING / RESERVING_STOCK\nи задачу ReserveStock
+    orders --> checkout : orderId, RESERVING
+end
+
+group Резервирование товара
+    orders ->> pharmacy : ReserveStock(orderId)
+    pharmacy -> pharmacy : Сохранить резерв и результат
+    pharmacy -->> orders : Резерв подтверждён
+    orders -> orders : Одной транзакцией:\nRESERVING / PROCESSING_PAYMENT\n+ задача ChargePayment в очередь (outbox)
+end
+
+orders ->> payment : ChargePayment(orderId)
+payment -> payment : Сохранить отказ оплаты:\nкарта заблокирована
+payment -->> orders : Оплата отклонена
+
+group Транзакция Order
+    orders -> orders : RESERVATION_FAILED / PAYMENT_FAILED
+    orders -> orders : Задача CancelStockReservation\nво внутреннюю очередь БД Order
+end
+
+checkout -> orders : GET /orders/{orderId}
+orders --> checkout : RESERVATION_FAILED / PAYMENT_FAILED
+
+loop Неуспешные попытки до оповещения инженера
+    orders -> orders : Взять задачу CancelStockReservation
+    orders ->x pharmacy : HTTP: CancelStockReservation(orderId)\nсервис недоступен
+    orders -> orders : Сохранить задачу открытой\nи время повтора
+end
+
+... Превышен допустимый возраст задачи ...
+
+orders ->> engineer : Оповещение: CancelStockReservation\nдолго не исполняется
+engineer -> orders : Проверить задачу и историю попыток
+orders --> engineer : История ошибок и последнее известное состояние
+engineer -> pharmacy : Устранить причину недоступности
+
+orders -> orders : Повторить сохранённую задачу
+orders -> pharmacy : CancelStockReservation(orderId)\nтот же ключ идемпотентности
+pharmacy -> pharmacy : Зафиксировать отмену\nОсвободить резерв и сохранить результат
+pharmacy --> orders : Освобождение резерва подтверждено
+orders -> orders : Завершить задачу\nСохранить RESERVATION_FAILED
 @enduml
