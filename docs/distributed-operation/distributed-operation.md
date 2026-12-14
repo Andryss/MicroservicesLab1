@@ -206,3 +206,14 @@ plantuml -t"$format" -o img docs/distributed-operation/sequence.puml
 ```
 
 </details>
+
+## 2. Диаграмма состояний
+
+![Диаграмма состояний заказа](img/state-machine.svg)
+
+<details>
+<summary>Расширенная диаграмма: статус / подстатус</summary>
+
+![Статусы, подстатусы и переходы заказа](img/state-machine-detailed.svg)
+
+</details>

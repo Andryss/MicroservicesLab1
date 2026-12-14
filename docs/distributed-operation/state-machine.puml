@@ -1,0 +1,59 @@
+@startuml state-machine
+!theme plain
+skinparam defaultFontSize 14
+hide empty description
+
+state RESERVING
+state RESERVED
+state RESERVATION_FAILED
+
+RESERVING : Выполняются шаги оформления
+RESERVED : Заказ доступен аптеке для сборки
+RESERVATION_FAILED : Компенсации выполняются отдельно
+
+[*] --> RESERVING : Заказ создан
+
+RESERVING --> RESERVED : Резерв и оплата подтверждены,\nкурьерское задание создано\nс проверенными условиями
+RESERVING --> RESERVATION_FAILED : Ожидаемый отказ\nили истекло время ожидания\n/ сохранить задачи компенсации
+
+RESERVING --> RESERVING : Временный сбой,\nвремя ожидания не истекло\n/ повторить текущий шаг
+RESERVATION_FAILED --> RESERVATION_FAILED : Поздний результат\nили обновление задач компенсации
+@enduml
+
+@startuml state-machine-detailed
+!theme plain
+skinparam defaultFontSize 14
+hide empty description
+
+state RESERVING {
+    state "RESERVING /\nRESERVING_STOCK" as stock
+    state "RESERVING /\nPROCESSING_PAYMENT" as payment
+    state "RESERVING /\nCREATING_DELIVERY_TASK" as delivery
+
+    [*] --> stock
+    stock --> payment : Резерв подтверждён
+    payment --> delivery : Оплата подтверждена
+}
+RESERVING : Временный сбой [срок не истёк] / повтор текущего шага
+
+state RESERVATION_FAILED {
+    state "RESERVATION_FAILED /\nSTOCK_RESERVATION_FAILED" as stockFailed
+    state "RESERVATION_FAILED /\nPAYMENT_FAILED" as paymentFailed
+    state "RESERVATION_FAILED /\nDELIVERY_TASK_CREATION_FAILED" as deliveryFailed
+
+    stockFailed -[hidden]-> paymentFailed
+    paymentFailed -[hidden]-> deliveryFailed
+}
+RESERVATION_FAILED : Поздний результат / проверить задачи компенсации
+RESERVATION_FAILED : Результат компенсации / обновить задачи
+RESERVATION_FAILED : Статус и причина отказа сохраняются
+
+state "RESERVED / —" as reserved
+
+[*] --> RESERVING : Заказ создан
+delivery --> reserved : Задание создано
+
+stock -right-> stockFailed : Нет нужного количества товара\nили истекло ожидание
+payment -right-> paymentFailed : Оплата отклонена\nили истекло ожидание
+delivery -right-> deliveryFailed : Условия доставки недопустимы\nили истекло ожидание\nсоздания задания
+@enduml

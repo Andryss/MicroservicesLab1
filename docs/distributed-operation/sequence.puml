@@ -270,12 +270,12 @@ courier -> courier : Проверить актуальные условия:\nа
 courier -->> orders : Условия доставки отклонены
 
 group Транзакция Order
-    orders -> orders : RESERVATION_FAILED\nDELIVERY_CONDITIONS_REJECTED
+    orders -> orders : RESERVATION_FAILED\nDELIVERY_TASK_CREATION_FAILED
     orders -> orders : Задачи CancelPayment и CancelStockReservation\nв очередь (outbox)
 end
 
 checkout -> orders : GET /orders/{orderId}
-orders --> checkout : RESERVATION_FAILED\nDELIVERY_CONDITIONS_REJECTED
+orders --> checkout : RESERVATION_FAILED\nDELIVERY_TASK_CREATION_FAILED
 @enduml
 
 @startuml sequence-example-retry
