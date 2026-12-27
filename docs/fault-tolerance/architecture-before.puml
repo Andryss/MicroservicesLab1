@@ -1,4 +1,4 @@
-@startuml order-checkout
+@startuml order-checkout-before
 !theme plain
 hide footbox
 skinparam defaultFontSize 14
@@ -29,50 +29,49 @@ gateway -> courier : Получить варианты доставки по а�
 courier --> gateway : Способы и сроки доставки
 gateway --> user : Способы и сроки доставки
 
-== Приём заказа ==
+== Оформление заказа ==
 
 user -> gateway : Оформить заказ
 gateway -> orders : Создать заказ\n(корзина, зона доставки, способ оплаты)
 orders -> orders : Сохранить заказ
 orders --> gateway : orderId
-gateway --> user : Заказ принят (orderId)
+
+par Создание курьерского задания
+    gateway -> courier : Создать задание (orderId, зона доставки)
+    courier --> gateway : Подтверждение создания задания или причина отказа
+else Оплата
+    gateway -> payment : Оплатить заказ (orderId, способ оплаты)
+    payment --> gateway : Подтверждение оплаты или причина отказа
+end
+
+gateway -> orders : Сохранить результаты оплаты\nи создания задания (orderId)
+orders --> gateway : Полный статус заказа
+gateway --> user : Заказ принят (orderId, статус)
 
 == После приёма заказа ==
 
-par Создание курьерского задания
-    orders -> courier : Создать задание (orderId, зона доставки)
-    courier --> orders : Запрос принят
-    alt Задание создано
-        courier -> orders : Сообщить о создании задания (orderId)
-    else Ошибка создания задания
-        courier -> orders : Сообщить об ошибке (orderId, причина)
-    end
-    orders -> orders : Обновить статус доставки
-else Оплата
-    orders -> payment : Оплатить заказ (orderId, способ оплаты)
-    payment --> orders : Запрос принят
-    alt Оплата прошла
-        payment -> orders : Подтвердить оплату (orderId)
-    else Ошибка оплаты
-        payment -> orders : Сообщить об ошибке (orderId, причина)
-    end
-    orders -> orders : Обновить статус оплаты
-else Проверка статуса
+opt Проверка статуса
     user -> gateway : Узнать статус заказа
     gateway -> orders : Получить статус заказа (orderId)
     orders --> gateway : Полный статус заказа
     gateway --> user : Полный статус заказа
+end
 
-    opt Оплата не прошла
-        user -> gateway : Оплатить другим способом
-        gateway -> orders : Повторить оплату (orderId, способ)
-        orders -> payment : Оплатить заказ (orderId, новый способ)
-    end
+opt Оплата не прошла
+    user -> gateway : Оплатить другим способом
+    gateway -> payment : Оплатить заказ (orderId, новый способ)
+    payment --> gateway : Результат оплаты
+    gateway -> orders : Сохранить способ и результат оплаты
+    orders --> gateway : Полный статус заказа
+    gateway --> user : Полный статус заказа
+end
 
-    opt Доставка в выбранную зону недоступна
-        user -> gateway : Выбрать другую зону доставки
-        gateway -> orders : Изменить зону (orderId, новая зона)
-        orders -> courier : Создать задание (orderId, новая зона)
-    end
+opt Доставка в выбранную зону недоступна
+    user -> gateway : Выбрать другую зону доставки
+    gateway -> courier : Создать задание (orderId, новая зона)
+    courier --> gateway : Результат создания задания
+    gateway -> orders : Сохранить зону доставки\nи результат создания задания
+    orders --> gateway : Полный статус заказа
+    gateway --> user : Полный статус заказа
 end
 @enduml
