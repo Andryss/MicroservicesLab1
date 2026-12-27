@@ -76,3 +76,102 @@ else Проверка статуса
     end
 end
 @enduml
+
+@startuml order-outbox-recovery
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+skinparam sequenceLifeLineBorderColor #AAAAAA
+title Приём заказа и отложенное создание курьерского задания
+
+actor "Пользователь" as user
+participant Gateway as gateway
+participant Order as orders
+database "БД Order" as db
+participant Payment as payment
+participant Courier as courier
+
+user -> gateway : Оформить заказ (checkoutId)
+gateway -> orders : Создать заказ (checkoutId)
+orders -> orders : Присвоить заказу orderId
+orders -> db : Сохранить заказ и добавить две\nкоманды в outbox одной транзакцией
+db --> orders : Транзакция зафиксирована
+orders --> gateway : Заказ принят (orderId)
+gateway --> user : Заказ принят (orderId)
+
+par Доставка
+    note over orders, db #FFF0E6
+      В пуле Order → Courier нет свободных соединений.
+      Команда остаётся в outbox.
+    end note
+    orders -> db : Назначить следующую попытку
+else Оплата
+    orders -> payment : Провести оплату (orderId, способ оплаты)
+    payment --> orders : Команда принята
+    payment -> orders : Оплата прошла (orderId)
+    orders -> db : Сохранить результат оплаты
+    orders --> payment : Результат сохранён
+end
+
+user -> gateway : Проверить статус
+gateway -> orders : Получить статус (orderId)
+orders --> gateway : Оплата прошла, доставка\nожидает подтверждения
+gateway --> user : Оплата прошла, доставка\nожидает подтверждения
+
+== Соединения с Courier снова доступны ==
+
+orders -> db : Прочитать отложенную команду
+db --> orders : Команда на доставку (orderId, зона доставки)
+orders -> courier : Создать задание (orderId, зона доставки)
+courier --> orders : Команда принята
+courier -> orders : Задание создано (orderId)
+orders -> db : Отметить создание задания
+orders --> courier : Результат сохранён
+@enduml
+
+@startuml courier-bulkheads
+!theme plain
+left to right direction
+skinparam defaultFontSize 14
+skinparam nodesep 24
+skinparam ranksep 38
+skinparam ArrowColor #475569
+skinparam rectangle {
+  BorderColor #3674A5
+  BackgroundColor #EAF3FB
+  RoundCorner 8
+}
+title Изоляция рабочих потоков и HTTP-соединений
+
+rectangle "Gateway" as gateway #F8FAFC {
+  rectangle "Входящие\nзапросы" as requests #FFFFFF
+  rectangle "**Пул для Menu**\nПросмотр меню" as menuPool
+  rectangle "**Пул для Payment**\nСпособы оплаты" as methodsPool
+  rectangle "**Пул для Order**\nСоздание и статус заказа" as orderPool
+  rectangle "**Пул для Courier**\nУсловия доставки" as optionsPool #FFF0E6;line:C56123
+}
+rectangle "Order" as orders #F8FAFC {
+  rectangle "Приём заказа\nи чтение статуса" as api
+  database "Заказы\nи outbox" as db
+  rectangle "**Пул для Payment**\nОплата" as paymentPool
+  rectangle "**Пул для Courier**\nСоздание задания" as tasksPool #FFF0E6;line:C56123
+}
+rectangle "**Menu**" as menu
+rectangle "**Payment**" as payment
+rectangle "**Courier**" as courier
+
+requests --> menuPool
+requests --> methodsPool
+requests --> orderPool
+requests --> optionsPool
+menuPool --> menu
+methodsPool --> payment
+orderPool --> api
+api --> db
+db --> paymentPool
+db --> tasksPool
+paymentPool --> payment
+optionsPool -[#C56123,dashed]-> courier : Пул занят.\nОтвет из кеша
+tasksPool -[#C56123,dashed]-> courier : Пул занят.\nКоманда в outbox
+@enduml
