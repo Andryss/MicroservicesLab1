@@ -75,3 +75,39 @@ opt Доставка в выбранную зону недоступна
     gateway --> user : Полный статус заказа
 end
 @enduml
+
+@startuml c4-container-before
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+skinparam nodesep 56
+skinparam ranksep 48
+hide stereotype
+title Контейнерная диаграмма — исходная архитектура
+
+Person(customer, "Пользователь")
+
+System_Boundary(delivery, "Доставка еды") {
+  Container(gateway, "Gateway", "5 экземпляров", "Маршрутизация запросов\nи оформление заказа")
+
+  Container(menu, "Menu", "6 экземпляров", "Меню ресторанов\nи наличие блюд")
+  Container(orders, "Order", "7 экземпляров", "Хранение заказов\nи их статусов")
+  Container(payment, "Payment", "4 экземпляра", "Оплата заказов\nи возврат средств")
+  Container(courier, "Courier", "3 экземпляра", "Условия доставки\nи курьерские задания")
+
+  ContainerDb(menu_db, "Menu DB", "БД с репликацией", "Блюда, цены\nи доступность")
+  ContainerDb(order_db, "Order DB", "БД с репликацией", "Состав заказов\nи статусы")
+  ContainerDb(payment_db, "Payment DB", "БД с репликацией", "Способы оплаты,\nплатежи и возвраты")
+  ContainerDb(courier_db, "Courier DB", "БД с репликацией", "Зоны доставки\nи задания")
+}
+
+Rel_R(customer, gateway, "Оформляет заказ\nи проверяет статус", "HTTP")
+Rel_D(gateway, menu, "Запрашивает меню", "HTTP")
+Rel_D(gateway, orders, "Создаёт заказ, читает\nи обновляет статус", "HTTP")
+Rel_D(gateway, payment, "Запрашивает способы\nоплаты, проводит платёж", "HTTP")
+Rel_D(gateway, courier, "Уточняет условия доставки,\nсоздаёт задание", "HTTP")
+
+Rel_D(menu, menu_db, "Чтение")
+Rel_D(orders, order_db, "Чтение и запись")
+Rel_D(payment, payment_db, "Чтение и запись")
+Rel_D(courier, courier_db, "Чтение и запись")
+@enduml
