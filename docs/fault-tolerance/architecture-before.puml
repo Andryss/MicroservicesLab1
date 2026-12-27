@@ -111,3 +111,153 @@ Rel_D(orders, order_db, "Чтение и запись")
 Rel_D(payment, payment_db, "Чтение и запись")
 Rel_D(courier, courier_db, "Чтение и запись")
 @enduml
+
+@startuml gateway-pools
+!theme plain
+left to right direction
+skinparam defaultFontSize 14
+skinparam nodesep 24
+skinparam ranksep 38
+skinparam ArrowColor #475569
+skinparam rectangle {
+  BorderColor #3674A5
+  BackgroundColor #EAF3FB
+  RoundCorner 8
+}
+
+rectangle "Входящие\nзапросы" as requests #FFFFFF
+rectangle "Один экземпляр Gateway" as gateway #F8FAFC {
+  rectangle "**Общий пул**\n**рабочих потоков**" as workers
+  rectangle "Пул соединений\nс Menu" as menuPool
+  rectangle "Пул соединений\nс Order" as orderPool
+  rectangle "Пул соединений\nс Payment" as paymentPool
+  rectangle "**Пул соединений с Courier**\nВсе соединения заняты" as courierPool #FFF0E6;line:C56123
+}
+
+rectangle "**Menu**" as menu
+rectangle "**Order**" as orders
+rectangle "**Payment**" as payment
+rectangle "**Courier**" as courier
+
+requests --> workers
+workers --> menuPool
+workers --> orderPool
+workers --> paymentPool
+workers -[#C56123]-> courierPool : Ожидание\nсоединения
+menuPool --> menu : Меню
+orderPool --> orders : Заказы и статусы
+paymentPool --> payment : Способы оплаты\nи платежи
+courierPool -[#C56123]-> courier : Условия доставки\nи создание заданий
+@enduml
+
+@startuml courier-failure-propagation
+!theme plain
+skinparam defaultFontSize 14
+skinparam ArrowColor #475569
+skinparam activity {
+  BorderColor #3674A5
+  BackgroundColor #EAF3FB
+  DiamondBorderColor #3674A5
+  DiamondBackgroundColor #FFFFFF
+}
+
+:Courier отвечает медленнее.\nСоединения дольше остаются занятыми;
+:В пуле не осталось свободных соединений; <<#FFF0E6>>
+:Рабочие потоки Gateway ждут соединения с Courier;
+if (Есть свободные рабочие потоки?) then (да)
+  :Gateway продолжает обрабатывать\nзапросы к остальным сервисам;
+  stop
+else (нет)
+  repeat :Растёт очередь запросов ко всем сервисам; <<#FFF0E6>>
+    :У части клиентов истекает время ожидания;
+    backward:Повторные запросы\nувеличивают нагрузку;
+  repeat while (Клиенты повторяют запросы?) is (да) not (нет)
+  stop
+endif
+@enduml
+
+@startuml order-checkout-failure
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+skinparam sequenceLifeLineBorderColor #AAAAAA
+title Новый заказ — оплата прошла, подтверждения нет
+
+actor "Пользователь" as user
+participant Gateway as gateway
+participant Order as orders
+participant Payment as payment
+participant "Пул соединений\nGateway → Courier" as pool
+participant Courier as courier
+
+user -> gateway : Оформить заказ
+gateway -> orders : Создать заказ
+orders -> orders : Сохранить заказ
+orders --> gateway : orderId
+
+par Создание курьерского задания
+    gateway -> pool : Получить соединение с Courier
+    note over pool, courier #FFF0E6
+      Все соединения заняты.
+      Запрос в Courier ещё не отправлен.
+    end note
+else Оплата
+    gateway -> payment : Оплатить заказ (orderId)
+    payment -> payment : Списать деньги
+    payment --> gateway : Оплата прошла
+end
+
+... Gateway всё ещё ждёт соединения с Courier ...
+
+note over user, gateway #FFF0E6
+  Пользователь не дождался ответа.
+  Заказ создан, но ещё не принят.
+end note
+note over orders, payment #EAF3FB
+  Order ещё не получил результат оплаты.
+  При повторном оформлении деньги могут списаться снова.
+end note
+@enduml
+
+@startuml order-zone-change-failure
+!theme plain
+hide footbox
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign center
+skinparam sequenceLifeLineBorderColor #AAAAAA
+title Принятый заказ — смена зоны доставки
+
+actor "Пользователь" as user
+participant Gateway as gateway
+participant Order as orders
+participant "Пул соединений\nGateway → Courier" as pool
+participant Courier as courier
+
+note over user, orders #EAF3FB
+  Заказ принят. Доставка в зону А недоступна.
+end note
+user -> gateway : Выбрать зону Б
+gateway -> pool : Получить соединение с Courier
+note over pool, courier #FFF0E6
+  Все соединения заняты.
+  Задание для зоны Б не отправлено.
+end note
+
+... Запрос прерван до получения соединения ...
+
+note over gateway, orders #FFF0E6
+  Gateway не передал зону Б в Order.
+end note
+
+== После освобождения соединений ==
+
+user -> gateway : Проверить статус заказа
+gateway -> orders : Получить статус (orderId)
+orders --> gateway : Заказ принят, зона А
+gateway --> user : Доставка в зону А недоступна
+note over user, orders #EAF3FB
+  Заказ сохранился. Пользователю нужно
+  снова выбрать зону Б.
+end note
+@enduml

@@ -26,12 +26,15 @@
 <details>
 <summary>Исходник PlantUML и генерация PNG/SVG</summary>
 
-[Исходник диаграммы](architecture-before.puml)
+[Исходник диаграммы](architecture-before.puml#L1-L77)
 
 ```bash
 # Из корня репозитория
+dir=docs/fault-tolerance
+name=order-checkout-before
 format=svg # или png
-plantuml -t"$format" -o img docs/fault-tolerance/architecture-before.puml
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-before.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
 ```
 
 </details>
@@ -108,12 +111,15 @@ plantuml -t"$format" -o img docs/fault-tolerance/architecture-before.puml
 <details>
 <summary>Исходник PlantUML и генерация PNG/SVG</summary>
 
-[Исходник диаграммы](architecture-before.puml)
+[Исходник диаграммы](architecture-before.puml#L79-L113)
 
 ```bash
 # Из корня репозитория
+dir=docs/fault-tolerance
+name=c4-container-before
 format=svg # или png
-plantuml -t"$format" -o img docs/fault-tolerance/architecture-before.puml
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-before.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
 ```
 
 </details>
@@ -181,3 +187,115 @@ plantuml -t"$format" -o img docs/fault-tolerance/architecture-before.puml
 | БД сервиса | При росте числа экземпляров сервиса общая БД может не справиться с записью |
 
 Чтобы установить причину исчерпания пула, нужны его размер, число занятых соединений и время их использования.
+
+## 2. Сценарий отказа и его распространение
+
+### 2.1. Исчерпание пула соединений с Courier
+
+| Возможная причина | Что происходит с пулом |
+| --- | --- |
+| Замедление `Courier` | Каждый запрос дольше удерживает соединение |
+| Всплеск запросов | Одновременно требуется больше соединений |
+| Недостаточный размер пула | Соединений не хватает при штатной нагрузке |
+| Утечка соединений | После завершения запросов часть соединений не возвращается в пул |
+
+<details>
+<summary>Сколько соединений с Courier требуется одному экземпляру Gateway</summary>
+
+| Время удержания на запрос | Расчёт при 3 000 / 5 = 600 RPS | Занятых соединений в среднем |
+| ---: | ---: | ---: |
+| 50 мс | 600 × 0,05 | 30 |
+| 100 мс | 600 × 0,1 | 60 |
+| 200 мс | 600 × 0,2 | 120 |
+| 500 мс | 600 × 0,5 | 300 |
+| 1 000 мс | 600 × 1 | 600 |
+
+</details>
+
+### 2.2. Распространение отказа
+
+![Общий пул рабочих потоков и четыре пула HTTP-соединений на одном экземпляре Gateway](img/gateway-pools.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-before.puml#L115-L151)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=gateway-pools
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-before.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+![Распространение отказа через рабочие потоки Gateway и влияние повторных запросов](img/courier-failure-propagation.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-before.puml#L153-L177)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=courier-failure-propagation
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-before.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+### 2.3. Последствия для пользовательских операций
+
+| Операция | Заняты все соединения с `Courier` | При каскадном отказе `Gateway` |
+| --- | --- | --- |
+| Просмотр меню | Без прямого влияния | Меню загружается с задержкой или недоступно |
+| Получение способов оплаты | Без прямого влияния | Пользователь не может вовремя выбрать способ оплаты |
+| Получение условий доставки | Запрос ждёт соединения | Пользователь может не получить варианты доставки |
+| Оформление заказа | Оплата может пройти до отправки задания | Пользователь может не получить подтверждения |
+| Проверка статуса | Без прямого влияния | Статус принятого заказа может быть недоступен |
+| Повторная оплата | Без прямого влияния | Запрос может не дойти до `Payment` |
+| Смена зоны доставки | Создание задания для новой зоны задерживается | Изменение может остаться неподтверждённым |
+
+### 2.4. Последствия для заказов
+
+![Оформление заказа при исчерпании пула соединений с Courier](img/order-checkout-failure.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-before.puml#L179-L221)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=order-checkout-failure
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-before.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+![Смена зоны доставки у принятого заказа прервалась в ожидании соединения с Courier](img/order-zone-change-failure.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-before.puml#L223-L263)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=order-zone-change-failure
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-before.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
