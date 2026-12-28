@@ -488,7 +488,7 @@ sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-before.puml" \
 <details>
 <summary>Исходник PlantUML и генерация PNG/SVG</summary>
 
-[Исходник диаграммы](architecture-after.puml#L80-L131)
+[Исходник диаграммы](architecture-after.puml#L82-L133)
 
 ```bash
 # Из корня репозитория
@@ -517,7 +517,7 @@ sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
 <details>
 <summary>Исходник PlantUML и генерация PNG/SVG</summary>
 
-[Исходник диаграммы](architecture-after.puml#L133-L177)
+[Исходник диаграммы](architecture-after.puml#L135-L179)
 
 ```bash
 # Из корня репозитория
@@ -529,3 +529,179 @@ sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
 ```
 
 </details>
+
+## 5. Целевая архитектура
+
+### 5.1. Диаграммы архитектуры
+
+#### Контейнерная диаграмма
+
+![Контейнерная диаграмма C4 — целевая архитектура системы доставки еды](img/c4-container-after.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-after.puml#L181-L243)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=c4-container-after
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+#### Компонентные диаграммы
+
+<details>
+<summary>Gateway</summary>
+
+![Gateway — внешние балансировщики, изолированные HTTP-клиенты и кеш меню и зон доставки](img/c4-component-gateway.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-after.puml#L245-L285)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=c4-component-gateway
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+</details>
+
+<details>
+<summary>Menu</summary>
+
+![Menu — чтение цен и наличия с основного узла, описаний блюд из Redis и с реплики](img/c4-component-menu.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-after.puml#L287-L320)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=c4-component-menu
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+</details>
+
+<details>
+<summary>Order</summary>
+
+![Order — приём заказа, обработчики outbox, обновление статуса и кеш истории](img/c4-component-order.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-after.puml#L322-L376)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=c4-component-order
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+</details>
+
+<details>
+<summary>Courier</summary>
+
+![Courier — условия доставки, создание заданий и уведомления Order](img/c4-component-courier.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-after.puml#L378-L422)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=c4-component-courier
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+</details>
+
+<details>
+<summary>Payment</summary>
+
+![Payment — кеш способов оплаты, чтение баланса, списание и уведомления Order](img/c4-component-payment.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-after.puml#L424-L469)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=c4-component-payment
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+</details>
+
+### 5.2. Взаимодействие сервисов
+
+![Приём заказа, фоновая оплата и создание курьерского задания через Order](img/order-checkout-after.svg)
+
+<details>
+<summary>Исходник PlantUML и генерация PNG/SVG</summary>
+
+[Исходник диаграммы](architecture-after.puml#L1-L80)
+
+```bash
+# Из корня репозитория
+dir=docs/fault-tolerance
+name=order-checkout-after
+format=svg # или png
+sed -n "/^@startuml $name$/,/^@enduml$/p" "$dir/architecture-after.puml" \
+  | plantuml -t"$format" -pipe > "$dir/img/$name.$format"
+```
+
+</details>
+
+### 5.3. Изменения относительно исходной архитектуры
+
+| Характеристика | Исходная архитектура | Целевая архитектура |
+| --- | --- | --- |
+| Оформлением заказа управляет | `Gateway` | `Order` |
+| Подтверждение приёма | После записи результатов оплаты и создания задания | После фиксации заказа и команд в БД |
+| Оплата и создание задания | `Gateway` ждёт оба ответа | `Order` отправляет обе команды из `outbox` в фоне |
+| Обновление статуса | `Gateway` передаёт оба результата в `Order` | `Payment` и `Courier` уведомляют `Order` напрямую |
+| Изоляция ресурсов | Общий пул потоков `Gateway` | Отдельные пулы для каждой зависимости в `Gateway` и `Order` |
+| Сбой `Courier` | Запросы ждут свободного соединения | Таймауты и Circuit Breaker по методам, повторы в фоне |
+| Кеширование и Fallback | В модели не заданы | При сбое `Courier` показываем зоны из кеша без подтверждения сроков |
+| Ограничение нагрузки | В модели не задано | На экземпляр `Gateway` — 6 000 RPS, `Courier` — 750 RPS |
+| Балансировка | Предполагаем равномерную нагрузку | Round Robin между исправными экземплярами |
+| Масштабирование | 25 экземпляров при 20 000 RPS | [108 экземпляров с резервом на отказ](#31-расчёт-количества-экземпляров) при 100 000 RPS |

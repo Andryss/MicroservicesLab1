@@ -31,49 +31,51 @@ gateway --> user : Способы и сроки доставки
 
 == Приём заказа ==
 
-user -> gateway : Оформить заказ
-gateway -> orders : Создать заказ\n(корзина, зона доставки, способ оплаты)
-orders -> orders : Сохранить заказ
-orders --> gateway : orderId
+user -> gateway : Оформить заказ (checkoutId)
+gateway -> orders : Создать заказ (checkoutId, корзина,\nзона доставки, способ оплаты)
+orders -> orders : Присвоить orderId, сохранить заказ\nи добавить команды на оплату и доставку\nв outbox одной транзакцией
+orders --> gateway : Заказ принят (orderId)
 gateway --> user : Заказ принят (orderId)
 
 == После приёма заказа ==
 
 par Создание курьерского задания
     orders -> courier : Создать задание (orderId, зона доставки)
-    courier --> orders : Запрос принят
-    alt Задание создано
-        courier -> orders : Сообщить о создании задания (orderId)
-    else Ошибка создания задания
-        courier -> orders : Сообщить об ошибке (orderId, причина)
-    end
+    courier --> orders : Команда принята
+    courier -> orders : Сообщить о создании задания\nили причине отказа (orderId)
     orders -> orders : Обновить статус доставки
+    orders --> courier : Результат сохранён
 else Оплата
     orders -> payment : Оплатить заказ (orderId, способ оплаты)
-    payment --> orders : Запрос принят
-    alt Оплата прошла
-        payment -> orders : Подтвердить оплату (orderId)
-    else Ошибка оплаты
-        payment -> orders : Сообщить об ошибке (orderId, причина)
-    end
+    payment --> orders : Команда принята
+    payment -> orders : Сообщить об оплате\nили причине отказа (orderId)
     orders -> orders : Обновить статус оплаты
+    orders --> payment : Результат сохранён
 else Проверка статуса
     user -> gateway : Узнать статус заказа
     gateway -> orders : Получить статус заказа (orderId)
     orders --> gateway : Полный статус заказа
     gateway --> user : Полный статус заказа
+end
 
-    opt Оплата не прошла
-        user -> gateway : Оплатить другим способом
-        gateway -> orders : Повторить оплату (orderId, способ)
-        orders -> payment : Оплатить заказ (orderId, новый способ)
-    end
+== Изменения в принятом заказе ==
 
-    opt Доставка в выбранную зону недоступна
-        user -> gateway : Выбрать другую зону доставки
-        gateway -> orders : Изменить зону (orderId, новая зона)
-        orders -> courier : Создать задание (orderId, новая зона)
-    end
+opt Платёж отклонён
+    user -> gateway : Оплатить другим способом
+    gateway -> orders : Повторить оплату (orderId, способ)
+    orders -> orders : Сохранить способ оплаты\nи добавить команду в outbox
+    orders --> gateway : Изменение принято
+    gateway --> user : Платёж обрабатывается
+    orders -> payment : Оплатить заказ (orderId, новый способ)
+end
+
+opt Доставка в выбранную зону недоступна
+    user -> gateway : Выбрать другую зону
+    gateway -> orders : Изменить зону (orderId, новая зона)
+    orders -> orders : Сохранить зону доставки\nи добавить команду в outbox
+    orders --> gateway : Изменение принято
+    gateway --> user : Доставка ожидает подтверждения
+    orders -> courier : Создать задание (orderId, новая зона)
 end
 @enduml
 
@@ -174,4 +176,294 @@ db --> tasksPool
 paymentPool --> payment
 optionsPool -[#C56123,dashed]-> courier : Пул занят.\nОтвет из кеша
 tasksPool -[#C56123,dashed]-> courier : Пул занят.\nКоманда в outbox
+@enduml
+
+@startuml c4-container-after
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+skinparam nodesep 80
+skinparam ranksep 72
+hide stereotype
+AddContainerTag("lb", $bgColor="#40566F", $fontColor="#FFFFFF")
+AddRelTag("command", $textColor="#17578A", $lineColor="#17578A")
+AddRelTag("result", $textColor="#116956", $lineColor="#116956", $lineStyle=DashedLine())
+title Контейнерная диаграмма — целевая архитектура
+
+Person(customer, "Пользователь", "Оформляет заказ\nи проверяет статус")
+
+System_Boundary(delivery, "Доставка еды") {
+  Container(ingress, "Внешние балансировщики", "Round Robin", $tags="lb")
+  Container(gateway, "Gateway", "HTTP", "Маршрутизация запросов\nКеш меню и зон доставки")
+
+  Container(menuLB, "Балансировщик\nMenu", "Round Robin", $tags="lb")
+  Container(paymentLB, "Балансировщик\nPayment", "Round Robin", $tags="lb")
+  Container(orderLB, "Балансировщик\nOrder", "Round Robin", $tags="lb")
+  Container(courierLB, "Балансировщик\nCourier", "Round Robin", $tags="lb")
+
+  Container(menu, "Menu", "HTTP", "Меню ресторанов\nи кеш описаний блюд")
+  Container(payment, "Payment", "HTTP", "Оплата заказов\nи возврат средств")
+  Container(orders, "Order", "HTTP", "Оркестрация заказов\nОтправка из outbox")
+  Container(courier, "Courier", "HTTP", "Условия доставки\nи курьерские задания")
+
+  ContainerDb(menu_db, "Menu DB", "БД с репликацией", "Блюда, цены\nи доступность")
+  ContainerDb(payment_db, "Payment DB", "БД с репликацией", "Способы оплаты,\nплатежи и возвраты")
+  ContainerDb(order_db, "Order DB", "БД с репликацией", "Заказы, статусы\nи таблица outbox")
+  ContainerDb(courier_db, "Courier DB", "БД с репликацией", "Зоны доставки\nи задания")
+}
+
+Rel_R(customer, ingress, "")
+Rel_R(ingress, gateway, "Направляют запрос\nв Gateway", "HTTP")
+
+Rel_D(gateway, menuLB, "Запрашивает меню", "HTTP")
+Rel_D(gateway, paymentLB, "Получает способы\nоплаты и баланс", "HTTP")
+Rel_D(gateway, orderLB, "Создаёт и изменяет заказ,\nзапрашивает статус", "HTTP")
+Rel_D(gateway, courierLB, "Уточняет условия\nдоставки", "HTTP")
+
+Lay_R(menuLB, paymentLB)
+Lay_R(paymentLB, orderLB)
+Lay_R(orderLB, courierLB)
+Lay_R(menu, payment)
+Lay_R(payment, orders)
+Lay_R(orders, courier)
+
+Rel_D(menuLB, menu, "")
+Rel_D(paymentLB, payment, "")
+Rel_D(orderLB, orders, "")
+Rel_D(courierLB, courier, "")
+
+Rel_U(orders, paymentLB, "Оплатить\nзаказ", $tags="command")
+Rel_U(payment, orderLB, "Результат\nоплаты", $tags="result")
+Rel_U(orders, courierLB, "Создать\nзадание", $tags="command")
+Rel_U(courier, orderLB, "Статус\nзадания", $tags="result")
+
+Rel_D(menu, menu_db, "Чтение")
+Rel_D(payment, payment_db, "Чтение и запись")
+Rel_D(orders, order_db, "Чтение и запись")
+Rel_D(courier, courier_db, "Чтение и запись")
+@enduml
+
+@startuml c4-component-gateway
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam nodesep 32
+skinparam ranksep 46
+hide stereotype
+AddContainerTag("lb", $bgColor="#40566F", $fontColor="#FFFFFF")
+AddContainerTag("cache", $bgColor="#116956", $fontColor="#FFFFFF")
+AddRelTag("cache", $textColor="#116956", $lineColor="#116956")
+title Компонентная диаграмма — Gateway
+
+Person(customer, "Пользователь")
+Container(ingress, "Внешние балансировщики", "Round Robin", $tags="lb")
+
+Container_Boundary(service, "Gateway — один экземпляр") {
+  Component(router, "Маршрутизатор", "Rate Limiting", "Ограничение частоты\nвходящих запросов")
+  Component(orders, "Клиент Order", "Bulkhead", "Заказы и статусы")
+  Component(menu, "Клиент Menu", "Bulkhead", "Просмотр меню")
+  Component(courier, "Клиент Courier", "Bulkhead · Circuit Breaker", "Запрос условий доставки\nс таймаутом")
+  Component(payment, "Клиент Payment", "Bulkhead", "Без кеша")
+}
+
+Container(orderLB, "Балансировщик\nOrder", "Round Robin", $tags="lb")
+Container(menuLB, "Балансировщик\nMenu", "Round Robin", $tags="lb")
+ContainerDb(cache, "Кеш Gateway", "Redis", "TTL зон — 5 мин", $tags="cache")
+Container(courierLB, "Балансировщик\nCourier", "Round Robin", $tags="lb")
+Container(paymentLB, "Балансировщик\nPayment", "Round Robin", $tags="lb")
+
+Rel_R(customer, ingress, "Отправляет запрос", "HTTP")
+Rel_R(ingress, router, "")
+Rel_D(router, orders, "Заказ")
+Rel_D(router, menu, "Меню")
+Rel_D(router, courier, "Доставка")
+Rel_D(router, payment, "Оплата")
+Rel_D(orders, orderLB, "Создание, изменение\nи статус заказа", "HTTP")
+Rel_D(menu, menuLB, "Меню и цены", "HTTP")
+Rel_D(menu, cache, "Общие разделы меню", "GET / SET", $tags="cache")
+Rel_D(courier, cache, "Зоны для Fallback", "GET / SET", $tags="cache")
+Rel_D(courier, courierLB, "Условия доставки\nбез повторов", "HTTP")
+Rel_D(payment, paymentLB, "Способы оплаты,\nбаланс и бонусы", "HTTP")
+@enduml
+
+@startuml c4-component-menu
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam nodesep 32
+skinparam ranksep 46
+hide stereotype
+AddContainerTag("lb", $bgColor="#40566F", $fontColor="#FFFFFF")
+AddContainerTag("cache", $bgColor="#116956", $fontColor="#FFFFFF")
+AddRelTag("cache", $textColor="#116956", $lineColor="#116956")
+title Компонентная диаграмма — Menu
+
+Container(gateway, "Gateway", "Клиент Menu")
+Container(lb, "Балансировщик Menu", "Round Robin", $tags="lb")
+
+Container_Boundary(service, "Menu — один экземпляр") {
+  Component(api, "API меню", "HTTP", "Меню ресторана")
+  Component(catalog, "Каталог блюд", "Cache-Aside", "Состав и описания блюд")
+  Component(prices, "Цены и наличие", "SQL", "Без кеша")
+}
+
+ContainerDb(cache, "Кеш Menu", "Redis", $tags="cache")
+ContainerDb(replica, "Menu DB", "Реплика")
+ContainerDb(primary, "Menu DB", "Основной узел")
+
+Rel_R(lb, api, "")
+Rel_R(gateway, lb, "Запрашивает меню", "HTTP")
+Rel_D(api, prices, "Цены и наличие")
+Rel_D(api, catalog, "Описания")
+Rel_D(catalog, cache, "Состав и описания", "GET / SET", $tags="cache")
+Rel_D(catalog, replica, "При промахе в кеше", "SELECT")
+Rel_D(prices, primary, "Цена и наличие\nпо ресторану", "SELECT")
+Lay_R(replica, cache)
+Rel_R(primary, replica, "Репликация")
+@enduml
+
+@startuml c4-component-order
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam nodesep 32
+skinparam ranksep 64
+skinparam linetype polyline
+hide stereotype
+AddContainerTag("lb", $bgColor="#40566F", $fontColor="#FFFFFF")
+AddContainerTag("cache", $bgColor="#116956", $fontColor="#FFFFFF")
+AddRelTag("cache", $textColor="#116956", $lineColor="#116956")
+AddRelTag("outbox", $textColor="#17578A", $lineColor="#17578A")
+title Компонентная диаграмма — Order
+
+Container(gateway, "Gateway", "Клиент Order")
+Container(payment, "Payment", "Результат оплаты")
+Container(courier, "Courier", "Статус задания")
+Container(lb, "Балансировщик Order", "Round Robin", $tags="lb")
+
+Container_Boundary(service, "Order — один экземпляр") {
+  Component(api, "API заказов", "HTTP", "Команды, уведомления\nи запросы статуса")
+  Component(write, "Оформление", "Transactional Outbox", "Заказ и команды\nв одной транзакции")
+  Component(status, "Статус заказа", "SQL", "Оплата и доставка")
+  Component(history, "История заказов", "Cache-Aside", "Завершённые заказы")
+  Component(charge, "Клиент Payment", "Bulkhead · Retry", "Отправка команды\nна оплату")
+  Component(dispatch, "Клиент Courier", "Bulkhead · Circuit Breaker", "Создание задания\nс таймаутом и повторами")
+}
+
+ContainerDb(cache, "Кеш Order", "Redis", $tags="cache")
+ContainerDb(replica, "Order DB", "Реплика")
+ContainerDb(primary, "Order DB", "Основной узел")
+Container(paymentLB, "Балансировщик Payment", "Round Robin", $tags="lb")
+Container(courierLB, "Балансировщик Courier", "Round Robin", $tags="lb")
+
+Rel_R(gateway, lb, "Заказы и статусы", "HTTP")
+Rel_U(payment, lb, "Уведомление", "HTTP")
+Rel_D(courier, lb, "Уведомление", "HTTP")
+Rel_R(lb, api, "")
+Rel_D(api, write, "Создать или изменить")
+Rel_D(api, status, "Статус и результаты")
+Rel_D(api, history, "История")
+Rel_D(write, primary, "Заказ и запись\nв outbox", "INSERT / UPDATE", $tags="outbox")
+Rel_D(status, primary, "Текущий статус\nпо orderId", "SELECT / UPDATE")
+Rel_D(history, cache, "История", "GET / SET", $tags="cache")
+Rel_D(history, replica, "При промахе в кеше", "SELECT")
+Rel_D(charge, primary, "Команды оплаты\nиз outbox", "SELECT / UPDATE", $tags="outbox")
+Rel_D(dispatch, primary, "Команды доставки\nиз outbox", "SELECT / UPDATE", $tags="outbox")
+Rel_D(charge, paymentLB, "Оплатить заказ", "HTTP")
+Rel_D(dispatch, courierLB, "Создать задание", "HTTP")
+Lay_R(charge, dispatch)
+Lay_R(dispatch, write)
+Lay_R(paymentLB, courierLB)
+Lay_R(courierLB, primary)
+Lay_R(replica, cache)
+Rel_R(primary, replica, "Репликация")
+@enduml
+
+@startuml c4-component-courier
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam nodesep 32
+skinparam ranksep 62
+hide stereotype
+AddContainerTag("lb", $bgColor="#40566F", $fontColor="#FFFFFF")
+AddContainerTag("cache", $bgColor="#116956", $fontColor="#FFFFFF")
+AddRelTag("cache", $textColor="#116956", $lineColor="#116956")
+title Компонентная диаграмма — Courier
+
+Container(gateway, "Gateway", "Клиент Courier")
+Container(orders, "Order", "Обработчик outbox")
+Container(lb, "Балансировщик Courier", "Round Robin", $tags="lb")
+
+Container_Boundary(service, "Courier — один экземпляр") {
+  Component(api, "Приём запросов", "Rate Limiting", "Приоритет у заданий\nпо принятым заказам")
+  Component(rules, "Зоны доставки", "Cache-Aside", "Справочные данные")
+  Component(options, "Варианты доставки", "HTTP", "Проверка адреса и сроков")
+  Component(tasks, "Курьерские задания", "HTTP", "Приём и создание\nзадания по orderId")
+  Component(callback, "Уведомления Order", "Фоновый обработчик", "До ответа от Order")
+}
+
+ContainerDb(cache, "Кеш Courier", "Redis", $tags="cache")
+ContainerDb(replica, "Courier DB", "Реплика")
+ContainerDb(primary, "Courier DB", "Основной узел")
+Container(orderLB, "Балансировщик Order", "Round Robin", $tags="lb")
+
+Rel_R(gateway, lb, "Условия доставки", "HTTP")
+Rel_U(orders, lb, "Создание задания", "HTTP")
+Rel_R(lb, api, "")
+Rel_D(api, tasks, "Создать задание")
+Rel_D(api, options, "Проверить адрес")
+Rel_R(options, rules, "Условия зоны")
+Rel_D(rules, cache, "Зоны и условия", "GET / SET", $tags="cache")
+Rel_D(rules, replica, "При промахе в кеше", "SELECT")
+Rel_D(options, primary, "Свободные интервалы", "SELECT")
+Rel_D(tasks, primary, "Проверка зоны и срока,\nзапись задания и статуса", "SELECT / INSERT / UPDATE")
+Rel_D(callback, primary, "Результат по orderId,\nотметка об отправке", "SELECT / UPDATE")
+Rel_D(callback, orderLB, "Задание создано\nили причина отказа", "HTTP")
+Lay_R(callback, tasks)
+Lay_R(orderLB, primary)
+Lay_R(replica, cache)
+Rel_R(primary, replica, "Репликация")
+@enduml
+
+@startuml c4-component-payment
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam nodesep 32
+skinparam ranksep 62
+hide stereotype
+AddContainerTag("lb", $bgColor="#40566F", $fontColor="#FFFFFF")
+AddContainerTag("cache", $bgColor="#116956", $fontColor="#FFFFFF")
+AddRelTag("cache", $textColor="#116956", $lineColor="#116956")
+title Компонентная диаграмма — Payment
+
+Container(gateway, "Gateway", "Клиент Payment")
+Container(orders, "Order", "Обработчик outbox")
+Container(lb, "Балансировщик Payment", "Round Robin", $tags="lb")
+
+Container_Boundary(service, "Payment — один экземпляр") {
+  Component(api, "API платежей", "HTTP", "Запросы покупателя\nи команды Order")
+  Component(methods, "Способы оплаты", "Cache-Aside", "Общий справочник")
+  Component(account, "Счёт покупателя", "SQL", "Баланс и бонусы без кеша")
+  Component(payments, "Обработка платежа", "Транзакция", "Проверка и списание\nпо orderId")
+  Component(callback, "Уведомления Order", "Фоновый обработчик", "До ответа от Order")
+}
+
+ContainerDb(cache, "Кеш Payment", "Redis", $tags="cache")
+ContainerDb(replica, "Payment DB", "Реплика")
+ContainerDb(primary, "Payment DB", "Основной узел")
+Container(orderLB, "Балансировщик Order", "Round Robin", $tags="lb")
+
+Rel_R(gateway, lb, "Данные покупателя", "HTTP")
+Rel_U(orders, lb, "Оплата", "HTTP")
+Rel_R(lb, api, "")
+Rel_D(api, payments, "Оплатить заказ")
+Rel_D(api, account, "Проверить баланс")
+Rel_D(api, methods, "Способы оплаты")
+Rel_D(methods, cache, "Справочник", "GET / SET", $tags="cache")
+Rel_D(methods, replica, "При промахе в кеше", "SELECT")
+Rel_D(account, primary, "Баланс, бонусы\nи настройки", "SELECT")
+Rel_D(account, replica, "История платежей", "SELECT")
+Rel_D(payments, primary, "Проверка баланса,\nсписание и результат", "SELECT / UPDATE / INSERT")
+Rel_D(callback, primary, "Результат по orderId,\nотметка об отправке", "SELECT / UPDATE")
+Rel_D(callback, orderLB, "Платёж прошёл\nили причина отказа", "HTTP")
+Lay_R(callback, payments)
+Lay_R(orderLB, primary)
+Lay_R(replica, cache)
+Rel_R(primary, replica, "Репликация")
 @enduml
